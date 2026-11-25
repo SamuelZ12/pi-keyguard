@@ -1,10 +1,10 @@
-// Run: node --test linked/pi-agent/extensions/secret-mask.test.ts
 import assert from 'node:assert/strict'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { createHmac } from 'node:crypto'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import { test } from 'node:test'
-import extension, { envFiles, loadKnownValues, maskDeep, maskForModel, maskText, unmaskDeep, useHashKeyFile } from './keyguard.ts'
+import extension, { loadKnownValues, maskDeep, maskForModel, maskText, unmaskDeep, useHashKeyFile } from './keyguard.ts'
 
 const fake = 'AbC123456789defGHI'
 const uuid = '3f2a4def-923b-415f-aaaa-839fc1a51668'
@@ -87,7 +87,7 @@ test('values saved in .env and credential files are masked when printed bare', (
       'SIGNING_KEY=' + secrets[8],
       'PUBLIC_URL=https://example.com/abcdef123456',
       'TOKEN_URL=https://oauth2.example.com/token',
-      'GOOGLE_APPLICATION_CREDENTIALS=/Users/someone/.config/gcloud/sa.json',
+      'GOOGLE_APPLICATION_CREDENTIALS=/home/someone/.config/gcloud/sa.json',
     ].join('\n'))
     writeFileSync(join(dir, 'credentials.json'), JSON.stringify({ apiKey: 'fc-' + hex, team: 'example-team-name' }))
     const vault = new Map()
@@ -98,7 +98,7 @@ test('values saved in .env and credential files are masked when printed bare', (
       assert.match(masked, /^Your key: \[secret:known:[a-f0-9]{8}\] end$/, value)
       assert.equal(unmaskDeep(masked, vault).value, 'Your key: ' + value + ' end')
     }
-    const plain = 'cat /Users/someone/.config/gcloud/sa.json.bak; curl https://oauth2.example.com/token https://example.com/abcdef123456'
+    const plain = 'cat /home/someone/.config/gcloud/sa.json.bak; curl https://oauth2.example.com/token https://example.com/abcdef123456'
     assert.equal(maskText(plain, vault), plain)
   } finally {
     rmSync(dir, { recursive: true, force: true })
@@ -112,23 +112,108 @@ test('secret-named environment variables are known values', () => {
   const vault = new Map()
   loadKnownValues(vault, join(tmpdir(), 'pi-mask-missing'), [], undefined, {
     SERVICE_TOKEN: token, AWS_SECRET_ACCESS_KEY: awsSecret, SLACK_WEBHOOK_URL: webhook,
-    HOME: '/Users/someone', LANG: 'en_US.UTF-8', AUTH_URL: 'https://example.com/login', CONFIG_PASS: '/Users/someone/.config/app/pass.txt',
+    HOME: '/home/someone', LANG: 'en_US.UTF-8', AUTH_URL: 'https://example.com/login', CONFIG_PASS: '/home/someone/.config/app/pass.txt',
   })
   assert.equal(vault.size, 3)
   for (const value of [token, awsSecret, webhook]) assert.match(maskText(value, vault), /^\[secret:known:[a-f0-9]{8}\]$/, value)
 })
 
-test('env files include .env variants and skip examples', () => {
-  const home = mkdtempSync(join(tmpdir(), 'pi-mask-home-'))
-  try {
-    mkdirSync(join(home, 'dev', 'app'), { recursive: true })
-    for (const name of ['.env', '.env.local', '.envrc', '.env.example', '.env.local.example', 'env.txt']) writeFileSync(join(home, 'dev', 'app', name), '')
-    writeFileSync(join(home, 'dev', 'loose-file'), '')
-    const names = envFiles(home).filter((file) => file.includes('/dev/')).map((file) => file.split('/').pop()).sort()
-    assert.deepEqual(names, ['.env', '.env.local', '.envrc'])
-  } finally {
-    rmSync(home, { recursive: true, force: true })
+test('session start scans the working directory and configured projects for env files', (t) => {
+  const { home, cwd, config } = sessionFiles(t)
+  const root = join(home, 'projects')
+  const project = join(root, 'app')
+  mkdirSync(project, { recursive: true })
+  writeFileSync(config, JSON.stringify({ envDirs: ['~/projects'] }))
+  const included = ['cwd-secret-123456', 'project-secret-123456', 'local-secret-123456', 'envrc-secret-123456']
+  const excluded = ['example-secret-123456', 'local-example-secret-123456', 'root-secret-123456']
+  for (const [dir, filename, value] of [
+    [cwd, '.env', included[0]],
+    [project, '.env', included[1]],
+    [project, '.env.local', included[2]],
+    [project, '.envrc', included[3]],
+    [project, '.env.example', excluded[0]],
+    [project, '.env.local.example', excluded[1]],
+    [root, '.env', excluded[2]],
+  ]) {
+    writeFileSync(join(dir, filename), 'APP_SECRET=' + value)
   }
+
+  const pi = handlers({ home, privates: new Map() })
+  pi.session_start({}, { cwd })
+  for (const text of included) assert.match(pi.input({ text }).text, /^\[secret:known:[a-f0-9]{8}\]$/)
+  for (const text of excluded) assert.equal(pi.input({ text }), undefined)
+})
+
+test('configured env files supply bare values from JSON and env lines', (t) => {
+  const { home, cwd, config } = sessionFiles(t)
+  writeFileSync(config, JSON.stringify({ envFiles: ['~/credentials.json', 'extra.env'] }))
+  writeFileSync(join(home, 'credentials.json'), JSON.stringify({
+    nested: { apiKey: 'extra-json-secret-123456', account: 'extra-json-account-123456' },
+  }))
+  writeFileSync(join(cwd, 'extra.env'), 'APP_SECRET=extra-env-secret-123456')
+
+  const pi = handlers({ home, privates: new Map() })
+  pi.session_start({}, { cwd })
+  for (const text of ['extra-json-secret-123456', 'extra-env-secret-123456']) {
+    assert.match(pi.input({ text }).text, /^\[secret:known:[a-f0-9]{8}\]$/)
+  }
+  assert.equal(pi.input({ text: 'extra-json-account-123456' }), undefined)
+})
+
+test('missing config is silent and bad config falls back to defaults', (t) => {
+  const { home, cwd, config } = sessionFiles(t)
+  writeFileSync(join(cwd, '.env'), 'APP_SECRET=default-cwd-secret-123456')
+  writeFileSync(join(cwd, 'extra.env'), 'APP_SECRET=ignored-config-secret-123456')
+  const notes = []
+  const ctx = { cwd, ui: { notify: (message, level) => notes.push([level, message]) } }
+  const start = () => {
+    const pi = handlers({ home, privates: new Map() })
+    pi.session_start({}, ctx)
+    assert.match(pi.input({ text: 'default-cwd-secret-123456' }).text, /^\[secret:known:[a-f0-9]{8}\]$/)
+    assert.equal(pi.input({ text: 'ignored-config-secret-123456' }), undefined)
+  }
+  start()
+  assert.deepEqual(notes, [])
+  for (const text of ['{ bad json', '[]', JSON.stringify({ envFiles: ['extra.env'], publishCommands: 123 })]) {
+    writeFileSync(config, text)
+    start()
+  }
+  rmSync(config)
+  mkdirSync(config)
+  start()
+  assert.deepEqual(notes, Array(4).fill(['error', 'keyguard: keyguard.json is unreadable or invalid. Using defaults.']))
+})
+
+test('Pi agent directory override locates the config and HMAC key', (t) => {
+  const { cwd, config } = sessionFiles(t)
+  const agentDir = dirname(config)
+  const previous = process.env.PI_CODING_AGENT_DIR
+  process.env.PI_CODING_AGENT_DIR = agentDir
+  t.after(() => {
+    if (previous === undefined) delete process.env.PI_CODING_AGENT_DIR
+    else process.env.PI_CODING_AGENT_DIR = previous
+  })
+  writeFileSync(config, JSON.stringify({ envFiles: ['extra.env'] }))
+  writeFileSync(join(cwd, 'extra.env'), 'APP_SECRET=override-secret-123456')
+  const pi = handlers({ privates: new Map() })
+  pi.session_start({}, { cwd })
+  assert.match(pi.input({ text: 'override-secret-123456' }).text, /^\[secret:known:[a-f0-9]{8}\]$/)
+  assert.equal(readFileSync(join(agentDir, 'keyguard.key')).length, 32)
+})
+
+test('session start preserves old placeholders when renaming the HMAC key', (t) => {
+  const { home, cwd, config } = sessionFiles(t)
+  const oldKey = join(dirname(config), 'secret-mask.key')
+  const newKey = join(dirname(config), 'keyguard.key')
+  const key = Buffer.alloc(32, 42)
+  writeFileSync(oldKey, key)
+  const digest = createHmac('sha256', key).update(anthropic).digest('hex').slice(0, 8)
+  const placeholder = '[secret:anthropic:' + digest + ']'
+
+  const pi = handlers({ home, privates: new Map() })
+  pi.session_start({}, { cwd })
+  assert.equal(pi.input({ text: anthropic }).text, placeholder)
+  assert.deepEqual(readFileSync(newKey), readFileSync(oldKey))
 })
 
 test('ordinary code, personal data and unlabelled UUIDs are unchanged', () => {
@@ -216,6 +301,16 @@ function handlers(options) {
     registerTool: (tool) => (events[tool.name] = tool),
   }, options)
   return events
+}
+
+function sessionFiles(t) {
+  const home = mkdtempSync(join(tmpdir(), 'pi-keyguard-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  const cwd = join(home, 'cwd')
+  const agentDir = join(home, '.pi', 'agent')
+  mkdirSync(cwd)
+  mkdirSync(agentDir, { recursive: true })
+  return { home, cwd, config: join(agentDir, 'keyguard.json') }
 }
 
 const passport = 'AB123456'
@@ -315,6 +410,17 @@ test('private_fill validates origins and keeps runner diagnostics out of results
   assert.ok(failed.content[0].text.endsWith(privatePassport))
 })
 
+test('private_fill reports when Ego Browser is missing', async () => {
+  const pi = handlers({
+    privates: new Map([['passport', passport]]),
+    runEgo: async () => { throw Object.assign(new Error('spawn failed'), { code: 'ENOENT' }) },
+  })
+  assert.match(pi.private_fill.description, /Ego Browser only/)
+  const result = await pi.private_fill.execute('fill', fillArgs)
+  assert.match(result.content[0].text, /Ego Browser is required/)
+  assert.ok(!JSON.stringify(result).includes(passport))
+})
+
 test('private_fill reports why Ego failed', async () => {
   const pi = handlers({
     privates: new Map([['passport', passport]]),
@@ -389,15 +495,25 @@ test('tool calls restore in place and block unknown references without changing 
   assert.deepEqual(input, { args: [anthropic] })
 })
 
-test('placeholders stay in tools that leave the machine and in commands that publish', () => {
-  const pi = handlers()
+test('placeholders stay in tools that leave the machine and in commands that publish', (t) => {
+  const { home, cwd, config } = sessionFiles(t)
+  const mailClient = 'hima' + 'laya'
+  writeFileSync(config, JSON.stringify({ publishCommands: [' ' + mailClient + ' ', 'post.tool'] }))
+  const pi = handlers({ home, privates: new Map() })
+  pi.session_start({}, { cwd })
+  writeFileSync(config, '{}')
   const placeholder = pi.input({ text: anthropic }).text
   const outbound = [
     ['mcp__t3-code__delegate_task', { task: 'use ' + placeholder }],
     ['fetch_content', { url: 'https://example.com/?key=' + placeholder }],
     ['bash', { command: 'gh issue create --body "key ' + placeholder + '"' }],
+    ['bash', { command: '\\gh issue create --body "' + placeholder + '"' }],
     ['bash', { command: 'git -C repo commit -m "add ' + placeholder + '"' }],
-    ['bash', { command: 'himalaya message send <<< "' + placeholder + '"' }],
+    ['bash', { command: `'git' "commit" -m "${placeholder}"` }],
+    ['bash', { command: mailClient + ' message send <<< "' + placeholder + '"' }],
+    ['bash', { command: 'command /bin/post.tool ' + placeholder }],
+    ...['glab', 'git tag', 'git notes', 'osascript', 'sendmail', 'mail'].map((command) =>
+      ['bash', { command: command + ' "' + placeholder + '"' }]),
   ]
   for (const [toolName, input] of outbound) {
     const before = JSON.stringify(input)
@@ -405,10 +521,18 @@ test('placeholders stay in tools that leave the machine and in commands that pub
     assert.equal(JSON.stringify(input), before, toolName)
   }
   for (const toolName of ['bash', 'write', 'edit', 'read', 'grep', 'find', 'ls']) {
-    const input = { command: 'curl -H "x-api-key: ' + placeholder + '" https://api.example.com' }
+    const input = { command: 'curl -H "x-api-key: ' + placeholder + '" https://api.example.com/mail' }
     pi.tool_call({ toolName, input })
     assert.ok(input.command.includes(anthropic), toolName)
   }
+  const input = { command: 'postXtool ' + placeholder }
+  pi.tool_call({ toolName: 'bash', input })
+  assert.equal(input.command, 'postXtool ' + anthropic)
+
+  pi.session_start({}, { cwd })
+  const next = { command: mailClient + ' ' + placeholder }
+  pi.tool_call({ toolName: 'bash', input: next })
+  assert.equal(next.command, mailClient + ' ' + anthropic)
 })
 
 test('base64 copies of a known credential are masked at any byte offset and restore exactly', () => {
@@ -522,7 +646,7 @@ test('a secret labelled in tool output is masked in the command of the same mess
 })
 
 test('the hash key file makes placeholders stable across processes', () => {
-  const dir = mkdtempSync(join(tmpdir(), 'secret-mask-'))
+  const dir = mkdtempSync(join(tmpdir(), 'keyguard-'))
   try {
     const file = join(dir, 'key')
     useHashKeyFile(file)
@@ -538,7 +662,7 @@ test('second review fixes: chained names, odd schemes, empty key file', () => {
   const vault = new Map()
   assert.match(maskText('--set=api_key=' + uuid, vault), /^--set=api_key=\[secret:keyed:[0-9a-f]{8}\]$/)
   assert.match(maskText('-postgres://u:' + fake + '@h', vault), /^-postgres:\/\/u:\[secret:url-password:[0-9a-f]{8}\]@h$/)
-  const dir = mkdtempSync(join(tmpdir(), 'secret-mask-'))
+  const dir = mkdtempSync(join(tmpdir(), 'keyguard-'))
   try {
     const file = join(dir, 'key')
     writeFileSync(file, '')
@@ -593,15 +717,15 @@ test('review fixes, Nov 24: wider separators, fake placeholders, cut errors, op 
 
 test('maskForModel masks credentials and private values for other extensions', () => {
   const home = mkdtempSync(join(tmpdir(), 'pi-mask-for-model-'))
-  const saved = process[Symbol.for('pi.secret-mask.mask')]
+  const saved = process[Symbol.for('pi.keyguard.mask')]
   try {
-    delete process[Symbol.for('pi.secret-mask.mask')]
+    delete process[Symbol.for('pi.keyguard.mask')]
     mkdirSync(join(home, '.pi', 'agent'), { recursive: true })
     writeFileSync(join(home, '.pi', 'agent', 'private-values.json'), JSON.stringify({ passport }))
     const out = maskForModel('send ' + anthropic + ' and AB-123-456', join(home, '.pi', 'agent'))
     assert.match(out, /^send \[secret:anthropic:[0-9a-f]{8}\] and \[private:passport\]$/)
   } finally {
-    if (saved) process[Symbol.for('pi.secret-mask.mask')] = saved
+    if (saved) process[Symbol.for('pi.keyguard.mask')] = saved
     rmSync(home, { recursive: true, force: true })
   }
 })

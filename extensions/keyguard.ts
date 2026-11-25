@@ -2,12 +2,12 @@
 // Tools restore credentials from a local vault. Only private_fill resolves identifiers.
 import { execFile } from 'node:child_process'
 import { createHmac, randomBytes } from 'node:crypto'
-import { readdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join } from 'node:path'
+import { join, resolve } from 'node:path'
 
 const WITHHELD = '[secret-mask failed: content withheld]'
-const TOOL_GUIDANCE = "When a tool needs a credential shown as a [secret:kind:hash] placeholder, pass the complete placeholder unchanged in the tool arguments. Pi restores the credential locally before executing the tool. [private:name] placeholders stand for Samuel's identifiers; type them into forms only with private_fill."
+const TOOL_GUIDANCE = "When a tool needs a credential shown as a [secret:kind:hash] placeholder, pass the complete placeholder unchanged in the tool arguments. Pi restores the credential locally before executing the tool. [private:name] placeholders stand for named private identifiers; type them into forms only with private_fill."
 const SECRET_PLACEHOLDER = /\[secret:[a-z-]+:[0-9a-f]{8}\]/g
 const PRIVATE_PLACEHOLDER = /\[private:[^\[\]\r\n]+\]/g
 const PRIVATE_NAME = /^[\w./:@-]+$/
@@ -16,15 +16,17 @@ const OP_PATH = /^[^/\[\]\r\n]+\/[^/\[\]\r\n]+\/[^/\[\]\r\n]+$/
 const PRIVATE_SEPARATOR = /(?:[\s\-._\/\u00a0\u200b-\u200d\u2060\ufeff]|&nbsp;|&#160;){0,3}/.source
 const PRIVATE_CALL_BLOCKED = "Private values can't be passed to tools. Use the private_fill tool to type one into a form field."
 const IMAGE_WITHHELD = '[image withheld: a private value was filled in this Pi process]'
-const PRIVATE_STATE = Symbol.for('pi.secret-mask.private-state')
-const MASKER = Symbol.for('pi.secret-mask.mask')
+const PRIVATE_STATE = Symbol.for('pi.keyguard.private-state')
+const MASKER = Symbol.for('pi.keyguard.mask')
 const OP_READ_COMMAND = /\bop\s+(?:read|inject|run|item\s+get|document\s+get)\b/
 const OP_BLOCKED = '1Password reads in shell commands are blocked: their output would reach the model unmasked. Use private_fill with an op:// reference.'
 const privatePatternCache = new WeakMap()
 // Credentials go back only into tools that run on this machine. Other tools (delegated
 // agents, MCP, web) and commands that publish or send keep the placeholder.
 const RESTORE_TOOLS = new Set(['bash', 'read', 'write', 'edit', 'grep', 'find', 'ls'])
-const PUBLISH_COMMAND = /\bgh\s|\bgit\s+(?:\S+\s+)*?(?:commit|tag|notes)\b|\b(?:imsg|himalaya|wacli|bird|osascript)\b/
+const PUBLISH_COMMANDS = ['gh', 'glab', 'osascript', 'sendmail', 'mail']
+const GIT_PUBLISH = /\bgit["']?\s+(?:\S+\s+)*?["']?(?:commit|tag|notes)\b/
+const DEFAULT_CONFIG = { envFiles: [], envDirs: [], publishCommands: [] }
 // Base64 copies of a credential, for each byte offset it may start at inside a longer blob.
 const encodedForms = new Map()
 const encodedSource = new Map()
@@ -42,9 +44,8 @@ const RULES = [
   { kind: 'google', re: /(?<![\w-])AIza[\w-]{35}(?![\w-])/g },
   { kind: 'slack', re: /(?<![\w-])xox[abposr]-[\w-]{16,}/g },
   { kind: 'stripe', re: /(?<!\w)(?:sk_live_|rk_live_|sk_test_)[A-Za-z0-9]{16,}(?!\w)/g },
-  // Prefixes seen on Samuel's dashboards: Google AI Studio (AQ.), Browserbase, Firecrawl, Tavily,
-  // Supabase, Apify, plus Perplexity, Groq and xAI. Only AQ. and bb_ keys hold - or _ after the
-  // prefix, so names like fc-worker-7d9f or gsk_model_v2 stay readable.
+  // Only AQ. and bb_ keys hold - or _ after the prefix, so names like
+  // fc-worker-7d9f or gsk_model_v2 stay readable.
   {
     kind: 'vendor',
     re: /(?<![\w.-])(?:(?:AQ\.|bb_(?:live|test)_)(?=[\w-]*\d)(?=[\w-]*[A-Za-z])[\w-]{16,}|(?:fc-|tvly-(?:dev-|prod-)?|pplx-|gsk_|xai-|sbp_|sb_secret_|apify_api_)(?=[A-Za-z]*\d)(?=\d*[A-Za-z])[A-Za-z0-9]{16,})(?![\w-])/g,
@@ -64,11 +65,17 @@ const RULES = [
 
 // Placeholders hash with a per-machine key so a weak password can't be guessed from a transcript.
 let hashKey = randomBytes(32)
-export function useHashKeyFile(path) {
+export function useHashKeyFile(path, legacyPath) {
   try {
     const saved = readFileSync(path)
     if (saved.length >= 32) hashKey = saved
   } catch {
+    if (legacyPath) {
+      try {
+        const saved = readFileSync(legacyPath)
+        if (saved.length >= 32) hashKey = saved
+      } catch {}
+    }
     writeFileSync(path, hashKey, { mode: 0o600, flag: 'wx' })
   }
 }
@@ -288,21 +295,67 @@ function maskMessage(message, vault, privates) {
   return Object.keys(patch).length ? { ...message, ...patch } : message
 }
 
-// Keys saved in project .env files, so a key is masked even when printed bare.
-export function envFiles(home = homedir()) {
-  const files = [join(home, 'Library', 'Application Support', 'firecrawl-cli', 'credentials.json')]
-  for (const parent of ['dev', 'docker-apps']) {
-    try {
-      for (const project of readdirSync(join(home, parent))) {
-        try {
-          for (const name of readdirSync(join(home, parent, project))) {
-            if (/^\.env(?:rc|\..+)?$/.test(name) && !name.endsWith('.example')) files.push(join(home, parent, project, name))
-          }
-        } catch {}
+function expandHome(path, home) {
+  if (path === '~') return home
+  return path.startsWith('~/') ? join(home, path.slice(2)) : path
+}
+
+function getAgentDir() {
+  const home = homedir()
+  const override = process.env.PI_CODING_AGENT_DIR
+  return override ? expandHome(override, home) : join(home, '.pi', 'agent')
+}
+
+function loadConfig(agentDir, ctx) {
+  try {
+    const config = JSON.parse(readFileSync(join(agentDir, 'keyguard.json'), 'utf8').replace(/^\uFEFF/, ''))
+    if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('Expected an object')
+    const settings = { ...DEFAULT_CONFIG, ...config }
+    for (const key of Object.keys(DEFAULT_CONFIG)) {
+      if (!Array.isArray(settings[key]) || !settings[key].every((value) => typeof value === 'string' && value.trim())) {
+        throw new Error('Expected a list of non-empty strings')
       }
-    } catch {}
+    }
+    return settings
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      ctx?.ui?.notify?.('keyguard: keyguard.json is unreadable or invalid. Using defaults.', 'error')
+    }
+    return DEFAULT_CONFIG
+  }
+}
+
+function listDir(dir) {
+  try {
+    return readdirSync(dir, { withFileTypes: true })
+  } catch {
+    return []
+  }
+}
+
+function projectEnvFiles(dir) {
+  return listDir(dir)
+    .map((entry) => entry.name)
+    .filter((name) => /^\.env(?:rc|\..+)?$/.test(name) && !name.endsWith('.example'))
+    .map((name) => join(dir, name))
+}
+
+function envFiles({ envFiles, envDirs }, cwd, home) {
+  const localPath = (path) => resolve(cwd, expandHome(path, home))
+  const files = [...projectEnvFiles(cwd), ...envFiles.map(localPath)]
+  for (const dir of envDirs.map(localPath)) {
+    for (const entry of listDir(dir)) {
+      if (entry.isDirectory() || entry.isSymbolicLink()) files.push(...projectEnvFiles(join(dir, entry.name)))
+    }
   }
   return files
+}
+
+function publishPattern(commands) {
+  const names = [...PUBLISH_COMMANDS, ...commands].map((name) => name.trim().replace(/[.*+?^|()[\]{}\\]/g, '\\$&'))
+  const separator = /[\s\\;&|()<>"'`]/.source
+  const pathPrefix = /(?:[^\s\\;&|()<>"'`:/]*\/)*?/.source
+  return new RegExp('(?:^|' + separator + ')' + pathPrefix + '(?:' + names.join('|') + ')(?=$|' + separator + ')')
 }
 
 // .env names: the shared secret words, or a name ending in KEY, PAT, DSN or PASS.
@@ -318,7 +371,7 @@ const isSecretEntry = (name, value) => /WEBHOOK/i.test(name)
   ? /^https?:\/\//i.test(value)
   : (SECRET_NAME.test(name) || ENV_SECRET_NAME.test(name)) && !PLAIN_URL.test(value) && !(PATH_START.test(value) && !looksLikeKey(value))
 
-export function loadKnownValues(vault, agentDir = join(homedir(), '.pi', 'agent'), files = envFiles(), privates, env = {}) {
+export function loadKnownValues(vault, agentDir = getAgentDir(), files = projectEnvFiles(process.cwd()), privates, env = {}) {
   const add = (value) => {
     if (typeof value === 'string' && value.length >= 12 && !hasPrivateValue(value, privates)) remember(value, 'known', vault)
   }
@@ -328,6 +381,7 @@ export function loadKnownValues(vault, agentDir = join(homedir(), '.pi', 'agent'
   }
   for (const file of files) {
     try {
+      if (!statSync(file).isFile()) continue
       const text = readFileSync(file, 'utf8').replace(/^\uFEFF/, '')
       if (file.endsWith('.json')) {
         walkStrings(JSON.parse(text), (value, key) => key && SECRET_NAME.test(key) && add(value))
@@ -377,9 +431,9 @@ function loadPrivateValues(agentDir) {
   return { entries: [], broken: true }
 }
 
-// For other extensions that send text to a model on their own (send-gate's consent check).
+// For other extensions that call a model themselves.
 // Uses the live masker of this Pi process, or else credential rules plus the private-values file.
-export function maskForModel(text, agentDir = join(homedir(), '.pi', 'agent')) {
+export function maskForModel(text, agentDir = getAgentDir()) {
   const live = process[MASKER]
   if (typeof live === 'function') return live(text)
   return maskText(text, new Map(), new Map(loadPrivateValues(agentDir).entries))
@@ -417,13 +471,14 @@ async function readOp(ref, signal) {
   return stdout
 }
 
-export default (pi, { privates: seed, home = homedir(), runEgo = runEgoScript, opRead = readOp } = {}) => {
+export default (pi, { privates: seed, home, runEgo = runEgoScript, opRead = readOp } = {}) => {
   const vault = new Map()
   const state = seed
     ? { values: seed, pending: 0, withholdImages: false }
     : (process[PRIVATE_STATE] ??= { values: new Map(), pending: 0, withholdImages: false })
   let privates = new Map(state.values)
-  const agentDir = join(home, '.pi', 'agent')
+  const agentDir = home === undefined ? getAgentDir() : join(home, '.pi', 'agent')
+  let publish = publishPattern([])
   const forgetPrivateSecrets = () => {
     for (const [placeholder, value] of vault) {
       if (hasPrivateValue(value, privates) || hasPrivateValue(encodedSource.get(value) ?? '', privates)) vault.delete(placeholder)
@@ -440,21 +495,23 @@ export default (pi, { privates: seed, home = homedir(), runEgo = runEgoScript, o
 
   pi.on('session_start', (_event, ctx) => {
     try {
-      useHashKeyFile(join(agentDir, 'secret-mask.key'))
+      useHashKeyFile(join(agentDir, 'keyguard.key'), join(agentDir, 'secret-mask.key'))
     } catch {
       // Keep the per-process key. Placeholders then change across restarts.
     }
+    const config = loadConfig(agentDir, ctx)
+    publish = publishPattern(config.publishCommands)
     const loaded = loadPrivateValues(agentDir)
-    if (loaded.broken) ctx?.ui?.notify?.('secret-mask: ~/.pi/agent/private-values.json is unreadable or not a JSON object, so identifiers in it are NOT masked.', 'error')
+    if (loaded.broken) ctx?.ui?.notify?.('keyguard: private-values.json is unreadable or not a JSON object, so identifiers in it are NOT masked.', 'error')
     privates = new Map([...loaded.entries, ...state.values])
     forgetPrivateSecrets()
-    loadKnownValues(vault, agentDir, envFiles(home), privates, process.env)
+    loadKnownValues(vault, agentDir, envFiles(config, ctx?.cwd ?? process.cwd(), home ?? homedir()), privates, process.env)
   })
 
   pi.registerTool({
     name: 'private_fill',
     label: 'Fill private value',
-    description: "Use this for passport, ID, account and card numbers. Never type them with bash or ego-browser scripts. Don't read field values back.",
+    description: "Ego Browser only. Use this for passport, ID, account and card numbers. Never type them with bash or ego-browser scripts. Don't read field values back.",
     parameters: {
       type: 'object',
       properties: {
@@ -462,7 +519,7 @@ export default (pi, { privates: seed, home = homedir(), runEgo = runEgoScript, o
         space: { type: 'string', description: 'Ego TaskSpace ID or name' },
         page: { type: 'string', description: 'Ego page label (defaults to p1)' },
         selector: { type: 'string', description: 'Ego selector for one input' },
-        origin: { type: 'string', description: 'Expected origin of the page, e.g. https://www.aircanada.com' },
+        origin: { type: 'string', description: 'Expected origin of the page, e.g. https://example.com' },
       },
       required: ['item', 'space', 'selector', 'origin'],
     },
@@ -520,6 +577,7 @@ if (o !== ${JSON.stringify(origin)}) {
         state.withholdImages = true
         return result('Filled ' + selector + ' on ' + origin + ' with [private:' + name + '].')
       } catch (error) {
+        if (error?.code === 'ENOENT') return result('Private fill failed: Ego Browser is required (ego-browser was not found).')
         // An interrupted fill may have changed the field before the runner failed.
         state.withholdImages = true
         // Mask before cutting, so a cut can't leave part of a value unmasked.
@@ -570,7 +628,7 @@ if (o !== ${JSON.stringify(origin)}) {
       return {
         messages: masks(messages).map((message, index) => {
           if (index !== 0 || message.role !== 'system') return message
-          return { ...message, sections: { ...message.sections, 'secret-mask': '\n\n' + TOOL_GUIDANCE } }
+          return { ...message, sections: { ...message.sections, 'keyguard': '\n\n' + TOOL_GUIDANCE } }
         }),
       }
     } catch {
@@ -638,7 +696,11 @@ if (o !== ${JSON.stringify(origin)}) {
         return { block: true, reason: OP_BLOCKED }
       }
       if (JSON.stringify(input ?? null).includes(WITHHELD)) return { block: true, reason: WITHHELD }
-      if (!RESTORE_TOOLS.has(toolName) || (toolName === 'bash' && PUBLISH_COMMAND.test(String(input?.command ?? '')))) return
+      if (!RESTORE_TOOLS.has(toolName)) return
+      if (toolName === 'bash') {
+        const command = String(input?.command ?? '')
+        if (publish.test(command) || GIT_PUBLISH.test(command)) return
+      }
       const { value, unknown } = unmaskDeep(input, vault)
       if (unknown.length) {
         return { block: true, reason: 'Secret unavailable in this Pi process. Re-read its source and retry with the returned placeholder.' }
