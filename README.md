@@ -58,4 +58,18 @@ Create `keyguard.json` in Pi's agent directory. The default is `~/.pi/agent`. Pi
 
 ## How it compares
 
-TODO: bake-off results
+[bakeoff/](bakeoff/) runs the real `pi` CLI with each npm masking package against a scripted fake model and checks what reaches the provider, the saved session and a `gh` command. Run on 2026-11-24 with Pi 1.6.0 and 28 packages at their latest versions. Full tables, setup per package and limits: [bakeoff/RESULTS.md](bakeoff/RESULTS.md).
+
+| Extension | Neutral cases sent to the model (of 76) | Left in the saved session (of 76) | Harmless strings masked (of 25) | Real key reached `gh` | Placeholder restored locally |
+| --- | --- | --- | --- | --- | --- |
+| pi-keyguard 0.1.0 | 0 | 0 | 0 | No | Yes |
+| @vieko/pi-redact 0.2.0 | 0 | 0 | 4 | No | Yes |
+| @hugolopes45/lmsk 0.4.0 | 0 | 61 | 1 | No | Yes |
+| @spences10/pi-redact 0.1.0 | 1 | 1 | 0 | No | No |
+| @k3_2o/pi-secrets 0.5.0 | 1 | 1 | 0 | Yes | Yes |
+| @buyong/pi-redact 0.2.3 | 4 | 18 | 0 | No | No |
+| @sidshaytay/pi-secret-safe 0.2.2 | 4 | 4 | 1 | No | No |
+| pi-secret 0.5.0 | 9 | 9 | 1 | Yes | Yes |
+| no extension | 76 | 76 | 0 | Yes | No |
+
+The neutral cases are 15 key shapes from the gitleaks default rules, sent through five paths plus a Basic auth header. pi-keyguard was changed after its first run of this set: it leaked the Hugging Face, npm and SendGrid tokens (10 of 76) until rules for those shapes were added. The other rows are the packages that leaked the fewest neutral cases; RESULTS.md has all 28.

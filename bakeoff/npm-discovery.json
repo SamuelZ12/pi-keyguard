@@ -1,0 +1,135 @@
+{
+  "source": "https://registry.npmjs.org/-/v1/search",
+  "downloads_source": "https://api.npmjs.org/downloads/point/last-month/",
+  "keywords": [
+    "pi-package"
+  ],
+  "terms": [
+    "redact",
+    "secret",
+    "mask"
+  ],
+  "per_query_limit": 250,
+  "start": "2026-10-25",
+  "end": "2026-11-23",
+  "threshold": 321,
+  "original_packages": {
+    "@vieko/pi-redact": 321,
+    "@aiti-ai/pi-secret-mask": 1462,
+    "@buyong/pi-redact": 1151,
+    "@spences10/pi-redact": 8679,
+    "pi-secret": 843,
+    "@sidshaytay/pi-secret-safe": 441,
+    "pi-secret-mask": 353,
+    "@zxh126/pi-redact-secrets": 874
+  },
+  "added_packages": {
+    "@espadat/motus": 2218,
+    "@hugolopes45/lmsk": 1074,
+    "@chrisdoc/pi-pii-redact": 997,
+    "@nicknisi/pi-cloak": 634,
+    "pi-redact-all": 421,
+    "pi-keep-secret": 1139,
+    "pi-secret-shield": 1102,
+    "@k3_2o/pi-secrets": 1136,
+    "@wellwineo/pi-secret-guard": 350,
+    "@tduyng/pi-guard": 1342,
+    "@casualjim/pi-heimdall": 2776,
+    "@josephyoung/pi-heimdall": 474,
+    "@lennix1337/pi-vault": 545,
+    "@prjct.app/pi-secrets": 413,
+    "@aiti-ai/pi-secret-vault": 600,
+    "@gridport/pi-extensions": 643,
+    "auto-permission-system": 2432,
+    "pi-privacy-gate": 1259,
+    "pi-privacy": 497,
+    "@xynogen/pix-env": 2368
+  },
+  "near_scope_exclusions": {
+    "cc-safety-net": {
+      "downloads": 203613,
+      "reason": "Blocks access to secret files. Does not redact text in provider requests or tool results."
+    },
+    "@gotgenes/pi-permission-system": {
+      "downloads": 51184,
+      "reason": "Permission rules and its own log redaction."
+    },
+    "keyshroud": {
+      "downloads": 7583,
+      "reason": "Masks values registered with its external vault and CLI. No automatic detection of the injected fixtures."
+    },
+    "latchkey": {
+      "downloads": 26117,
+      "reason": "Credential broker. Pi manifest registers skills, with no masking extension."
+    },
+    "pi-hermes-memory": {
+      "downloads": 27651,
+      "reason": "Secret scanning is part of memory storage, rather than a dedicated Pi input or tool-output masker."
+    },
+    "@pify/memory": {
+      "downloads": 3554,
+      "reason": "Redacts remembered or indexed sessions, outside the live provider-request comparison."
+    },
+    "@njuptlzf/pi-hermes-memory": {
+      "downloads": 1431,
+      "reason": "Memory package with secret scanning in storage."
+    },
+    "@schovest/pi-hermes-memory": {
+      "downloads": 412,
+      "reason": "Memory package with secret scanning in storage."
+    },
+    "pi-robot-hand": {
+      "downloads": 5595,
+      "reason": "Interactive command handoff, with a separate masked-input skill."
+    },
+    "@trim21/personal-pi-extensions": {
+      "downloads": 9576,
+      "reason": "Workspace guard and sandbox bundle. No credential-text masking advertised."
+    },
+    "@casualjim/pi-bg-tasks": {
+      "downloads": 2460,
+      "reason": "Background tasks add-on. The separate Heimdall package is included."
+    },
+    "pi-secret-guard": {
+      "downloads": 1041,
+      "reason": "Scans for secrets at git commit time."
+    },
+    "pi-anon-export": {
+      "downloads": 1008,
+      "reason": "Redacts session exports, outside live model requests."
+    },
+    "@kyaulabs/prism-core": {
+      "downloads": 921,
+      "reason": "Uses Gitleaks to guard Git operations. No evaluated live credential redaction."
+    },
+    "@ian-pascoe/pi-secret": {
+      "downloads": 770,
+      "reason": "Masks only entered or granted secrets. Requires interactive enrollment or a separately configured vault grant."
+    },
+    "@moejay/pi-secure": {
+      "downloads": 415,
+      "reason": "Private entry and redacted execution via its own secrets tool. Requires interactive enrollment."
+    },
+    "pi-agentic": {
+      "downloads": 652,
+      "reason": "Requires an org manifest, tool grants and separate organization setup. Default blocks all tools."
+    },
+    "pi-creel": {
+      "downloads": 573,
+      "reason": "Masked input prompts, outside live provider-request redaction."
+    },
+    "@pinchpass/cli": {
+      "downloads": 670,
+      "reason": "Secret request links and broker, outside this delivery workflow."
+    }
+  },
+  "below_threshold": {
+    "pi-secrets": 297,
+    "pi-sensitive-guard": 195,
+    "pi-redact": 170,
+    "pi-jev-redact": 153,
+    "pi-context-redact": 127,
+    "pi-pii-mask": 70,
+    "pi-mask-public-ip": 40
+  }
+}
