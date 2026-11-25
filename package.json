@@ -1,0 +1,26 @@
+{
+  "name": "pi-keyguard",
+  "version": "0.1.0",
+  "type": "module",
+  "license": "MIT",
+  "keywords": [
+    "pi-package",
+    "pi",
+    "secrets",
+    "redaction"
+  ],
+  "pi": {
+    "extensions": [
+      "./extensions/keyguard.ts"
+    ]
+  },
+  "scripts": {
+    "test": "node --test extensions/keyguard.test.ts"
+  },
+  "files": [
+    "extensions/keyguard.ts",
+    "README.md",
+    "LICENSE",
+    "CHANGELOG.md"
+  ]
+}
