@@ -44,6 +44,10 @@ const RULES = [
   { kind: 'google', re: /(?<![\w-])AIza[\w-]{35}(?![\w-])/g },
   { kind: 'slack', re: /(?<![\w-])xox[abposr]-[\w-]{16,}/g },
   { kind: 'stripe', re: /(?<!\w)(?:sk_live_|rk_live_|sk_test_)[A-Za-z0-9]{16,}(?!\w)/g },
+  // Shapes from the gitleaks rules huggingface-access-token, npm-access-token and sendgrid-api-token.
+  { kind: 'huggingface', re: /(?<![\w-])hf_[A-Za-z]{34}(?![\w-])/g },
+  { kind: 'npm', re: /(?<![\w-])npm_[A-Za-z0-9]{36}(?![\w-])/g },
+  { kind: 'sendgrid', re: /(?<![\w.-])SG\.[\w-]{22}\.[\w-]{43}(?![\w-])/g },
   // Only AQ. and bb_ keys hold - or _ after the prefix, so names like
   // fc-worker-7d9f or gsk_model_v2 stay readable.
   {

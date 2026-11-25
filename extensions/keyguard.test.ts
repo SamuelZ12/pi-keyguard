@@ -713,3 +713,16 @@ test('maskForModel masks credentials and private values for other extensions', (
     rmSync(home, { recursive: true, force: true })
   }
 })
+
+test('Hugging Face, npm and SendGrid tokens are masked bare', () => {
+  const vault = new Map()
+  const tokens = {
+    huggingface: 'hf_' + 'aBcDeFgHiJ'.repeat(3) + 'kLmN',
+    npm: 'npm_' + 'a1B2c3D4e5'.repeat(3) + 'f6G7h8',
+    sendgrid: 'SG.' + 'aB3_dE6-gH9'.repeat(2) + '.' + 'k1L2m3N4o5'.repeat(4) + 'p6Q',
+  }
+  for (const [kind, token] of Object.entries(tokens)) {
+    assert.match(maskText('token ' + token + ' end', vault), new RegExp('^token \\[secret:' + kind + ':[a-f0-9]{8}\\] end$'), kind)
+  }
+  assert.equal(maskText('hf_hub_download and npm_config_cache', vault), 'hf_hub_download and npm_config_cache')
+})
