@@ -304,23 +304,29 @@ function getAgentDir() {
   return override ? expandHome(override, home) : join(home, '.pi', 'agent')
 }
 
+// Each list is checked on its own, so one bad entry doesn't drop the others.
 function loadConfig(agentDir, ctx) {
+  let config
   try {
-    const config = JSON.parse(readFileSync(join(agentDir, 'keyguard.json'), 'utf8').replace(/^\uFEFF/, ''))
-    if (!config || typeof config !== 'object' || Array.isArray(config)) throw new Error('Expected an object')
-    const settings = { ...DEFAULT_CONFIG, ...config }
-    for (const key of Object.keys(DEFAULT_CONFIG)) {
-      if (!Array.isArray(settings[key]) || !settings[key].every((value) => typeof value === 'string' && value.trim())) {
-        throw new Error('Expected a list of non-empty strings')
-      }
-    }
-    return settings
+    config = JSON.parse(readFileSync(join(agentDir, 'keyguard.json'), 'utf8').replace(/^\uFEFF/, ''))
   } catch (error) {
-    if (error.code !== 'ENOENT') {
-      ctx?.ui?.notify?.('keyguard: keyguard.json is unreadable or invalid. Using defaults.', 'error')
-    }
+    if (error.code !== 'ENOENT') ctx?.ui?.notify?.('keyguard: keyguard.json is unreadable or not JSON. Using defaults.', 'error')
     return DEFAULT_CONFIG
   }
+  const isObject = config && typeof config === 'object' && !Array.isArray(config)
+  const settings = {}
+  const invalid = []
+  for (const key of Object.keys(DEFAULT_CONFIG)) {
+    const value = isObject ? config[key] ?? [] : []
+    if (Array.isArray(value) && value.every((item) => typeof item === 'string' && item.trim())) settings[key] = value
+    else {
+      settings[key] = DEFAULT_CONFIG[key]
+      invalid.push(key)
+    }
+  }
+  if (!isObject) ctx?.ui?.notify?.('keyguard: keyguard.json is not a JSON object. Using defaults.', 'error')
+  else if (invalid.length) ctx?.ui?.notify?.('keyguard: ' + invalid.join(', ') + ' in keyguard.json must be lists of non-empty strings. Using the default for those.', 'error')
+  return settings
 }
 
 function listDir(dir) {

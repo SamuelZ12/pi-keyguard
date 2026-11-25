@@ -173,14 +173,30 @@ test('missing config is silent and bad config falls back to defaults', (t) => {
   }
   start()
   assert.deepEqual(notes, [])
-  for (const text of ['{ bad json', '[]', JSON.stringify({ envFiles: ['extra.env'], publishCommands: 123 })]) {
+  for (const text of ['{ bad json', '[]', JSON.stringify({ envFiles: 123, publishCommands: ['post'] })]) {
     writeFileSync(config, text)
     start()
   }
   rmSync(config)
   mkdirSync(config)
   start()
-  assert.deepEqual(notes, Array(4).fill(['error', 'keyguard: keyguard.json is unreadable or invalid. Using defaults.']))
+  assert.deepEqual(notes.map(([, message]) => message), [
+    'keyguard: keyguard.json is unreadable or not JSON. Using defaults.',
+    'keyguard: keyguard.json is not a JSON object. Using defaults.',
+    'keyguard: envFiles in keyguard.json must be lists of non-empty strings. Using the default for those.',
+    'keyguard: keyguard.json is unreadable or not JSON. Using defaults.',
+  ])
+})
+
+test('one invalid config list keeps the valid ones', (t) => {
+  const { home, cwd, config } = sessionFiles(t)
+  writeFileSync(config, JSON.stringify({ envDirs: 5, publishCommands: ['post-to-team'] }))
+  const pi = handlers({ home, privates: new Map() })
+  pi.session_start({}, { cwd })
+  const placeholder = pi.input({ text: anthropic }).text
+  const input = { command: 'post-to-team ' + placeholder }
+  pi.tool_call({ toolName: 'bash', input })
+  assert.equal(input.command, 'post-to-team ' + placeholder)
 })
 
 test('Pi agent directory override locates the config and HMAC key', (t) => {

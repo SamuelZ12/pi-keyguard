@@ -387,7 +387,12 @@ def publish_results(data, scratch):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--ours", type=Path, help="local extension entry point or installed package directory")
+    parser.add_argument("--no-sandbox", action="store_true",
+                        help="run without sandbox-exec; only inside a disposable VM or container")
     args = parser.parse_args()
+    if not (sys.platform == "darwin" and shutil.which("sandbox-exec")) and not args.no_sandbox:
+        parser.error("sandbox-exec is unavailable, and the packages under test run with your access. "
+                     "Run inside a disposable VM or container and pass --no-sandbox.")
     pi = shutil.which("pi")
     npm = shutil.which("npm")
     if pi is None or npm is None:
