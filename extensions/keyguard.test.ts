@@ -1,5 +1,4 @@
 import assert from 'node:assert/strict'
-import { createHmac } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
@@ -9,7 +8,7 @@ import extension, { loadKnownValues, maskDeep, maskForModel, maskText, unmaskDee
 const fake = 'AbC123456789defGHI'
 const uuid = '3f2a4def-923b-415f-aaaa-839fc1a51668'
 const anthropic = 'sk-ant-api03-' + fake
-const withheld = '[secret-mask failed: content withheld]'
+const withheld = '[keyguard failed: content withheld]'
 
 const samples = [
   ['private-key', '-----BEGIN PRIVATE KEY-----\nfake\n-----END PRIVATE KEY-----'],
@@ -199,21 +198,6 @@ test('Pi agent directory override locates the config and HMAC key', (t) => {
   pi.session_start({}, { cwd })
   assert.match(pi.input({ text: 'override-secret-123456' }).text, /^\[secret:known:[a-f0-9]{8}\]$/)
   assert.equal(readFileSync(join(agentDir, 'keyguard.key')).length, 32)
-})
-
-test('session start preserves old placeholders when renaming the HMAC key', (t) => {
-  const { home, cwd, config } = sessionFiles(t)
-  const oldKey = join(dirname(config), 'secret-mask.key')
-  const newKey = join(dirname(config), 'keyguard.key')
-  const key = Buffer.alloc(32, 42)
-  writeFileSync(oldKey, key)
-  const digest = createHmac('sha256', key).update(anthropic).digest('hex').slice(0, 8)
-  const placeholder = '[secret:anthropic:' + digest + ']'
-
-  const pi = handlers({ home, privates: new Map() })
-  pi.session_start({}, { cwd })
-  assert.equal(pi.input({ text: anthropic }).text, placeholder)
-  assert.deepEqual(readFileSync(newKey), readFileSync(oldKey))
 })
 
 test('ordinary code, personal data and unlabelled UUIDs are unchanged', () => {

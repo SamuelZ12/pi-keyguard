@@ -6,7 +6,7 @@ import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { join, resolve } from 'node:path'
 
-const WITHHELD = '[secret-mask failed: content withheld]'
+const WITHHELD = '[keyguard failed: content withheld]'
 const TOOL_GUIDANCE = "When a tool needs a credential shown as a [secret:kind:hash] placeholder, pass the complete placeholder unchanged in the tool arguments. Pi restores the credential locally before executing the tool. [private:name] placeholders stand for named private identifiers; type them into forms only with private_fill."
 const SECRET_PLACEHOLDER = /\[secret:[a-z-]+:[0-9a-f]{8}\]/g
 const PRIVATE_PLACEHOLDER = /\[private:[^\[\]\r\n]+\]/g
@@ -65,17 +65,11 @@ const RULES = [
 
 // Placeholders hash with a per-machine key so a weak password can't be guessed from a transcript.
 let hashKey = randomBytes(32)
-export function useHashKeyFile(path, legacyPath) {
+export function useHashKeyFile(path) {
   try {
     const saved = readFileSync(path)
     if (saved.length >= 32) hashKey = saved
   } catch {
-    if (legacyPath) {
-      try {
-        const saved = readFileSync(legacyPath)
-        if (saved.length >= 32) hashKey = saved
-      } catch {}
-    }
     writeFileSync(path, hashKey, { mode: 0o600, flag: 'wx' })
   }
 }
@@ -495,7 +489,7 @@ export default (pi, { privates: seed, home, runEgo = runEgoScript, opRead = read
 
   pi.on('session_start', (_event, ctx) => {
     try {
-      useHashKeyFile(join(agentDir, 'keyguard.key'), join(agentDir, 'secret-mask.key'))
+      useHashKeyFile(join(agentDir, 'keyguard.key'))
     } catch {
       // Keep the per-process key. Placeholders then change across restarts.
     }
