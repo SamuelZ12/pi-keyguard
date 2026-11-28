@@ -12,6 +12,8 @@ The most useful reports are a credential format Keyguard misses and harmless tex
 
 If a real key already reached a model or an issue, revoke it first.
 
+If you found a way for a restored credential to leak, report it privately as described in [SECURITY.md](SECURITY.md) instead of opening an issue.
+
 ## Making a change
 
 1. Fork the repo and create a branch.
