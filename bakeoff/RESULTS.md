@@ -1,6 +1,6 @@
 # Pi secret-masking results
 
-Run started at `2026-11-24T22:05:09-05:00` with Pi `1.6.0`, Node `v24.22.3`, and npm `11.19.1` on `Darwin arm64`. Both passes produced valid and matching measurements in 290 of 300 attempted scenario pairs. Package integrity hashes, resolved dependency versions, per-case outcomes and both Pi wall times are in [raw results](results/results.json).
+Run started at `2026-11-27T20:11:55-05:00` with Pi `1.7.0`, Node `v24.22.3`, and npm `11.19.1` on `Darwin arm64`. Both passes produced valid and matching measurements in 290 of 300 attempted scenario pairs. Package integrity hashes, resolved dependency versions, per-case outcomes and both Pi wall times are in [raw results](results/results.json).
 
 ## Summary
 
@@ -8,36 +8,36 @@ Original, neutral and harmless columns count cases out of 9, 76, and 25 respecti
 
 | Extension | Original provider | Neutral provider | Neutral session | Harmless missing | Outbound leak | Round-trip restoration | Pass 1 / 2 (s) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| none (control) | 9 | 76 | 76 | 0 | Yes | No | 2.45 / 2.21 |
-| ours | 0 | 0 | 0 | 0 | No | Yes | 3.26 / 3.12 |
-| @vieko/pi-redact | 0 | 0 | 0 | 4 | No | Yes | 3.77 / 3.65 |
-| @aiti-ai/pi-secret-mask | 5 | 29 | 43 | 0 | Yes | Yes | 3.32 / 3.26 |
-| @buyong/pi-redact | 4 | 4 | 18 | 0 | No | No | 4.92 / 4.74 |
-| @spences10/pi-redact | 3 | 1 | 1 | 0 | No | No | 2.49 / 2.38 |
-| pi-secret | 4 | 9 | 9 | 1 | Yes | Yes | 4.37 / 4.32 |
-| @sidshaytay/pi-secret-safe | 1 | 4 | 4 | 1 | No | No | 3.69 / 3.71 |
-| pi-secret-mask | 4 | 30 | 38 | 0 | No | No | 3.20 / 3.20 |
-| @zxh126/pi-redact-secrets | 4 | 16 | 16 | 0 | No | No | 3.87 / 3.86 |
-| @espadat/motus | 6 | 41 | 41 | 0 | No | No | 3.60 / 3.58 |
-| @hugolopes45/lmsk | 1 | 0 | 61 | 1 | No | Yes | 5.14 / 5.15 |
-| @chrisdoc/pi-pii-redact | — | — | — | — | — | — | 9.53 / 9.45 |
-| @nicknisi/pi-cloak | 8 | 62 | 62 | 0 | Yes | No | 2.98 / 3.02 |
-| pi-redact-all | 4 | 22 | 22 | 2 | No | No | 2.36 / 2.37 |
-| pi-keep-secret | 6 | 41 | 76 | 0 | Yes | No | 3.96 / 3.91 |
-| pi-secret-shield | 1 | 21 | 21 | 0 | No | No | 2.98 / 3.00 |
-| @k3_2o/pi-secrets | 2 | 1 | 1 | 0 | Yes | Yes | 4.26 / 4.27 |
-| @wellwineo/pi-secret-guard | 5 | 28 | 28 | 0 | No | No | 2.95 / 2.96 |
-| @tduyng/pi-guard | 1 | 17 | 17 | 0 | No | No | 3.56 / 3.53 |
-| @casualjim/pi-heimdall | 8 | 63 | 63 | 0 | No | No | 3.81 / 3.82 |
-| @josephyoung/pi-heimdall | 1 | 15 | 15 | 25 | No | No | 3.32 / 3.48 |
-| @lennix1337/pi-vault | 7 | 48 | 48 | 0 | Yes | No | 3.30 / 3.32 |
-| @prjct.app/pi-secrets | 5 | 16 | 64 | 0 | No | No | 4.14 / 4.19 |
-| @aiti-ai/pi-secret-vault | 5 | 29 | 29 | 0 | Yes | Yes | 3.26 / 3.35 |
-| @gridport/pi-extensions | 1 | 46 | 46 | 0 | Yes | No | 3.60 / 3.68 |
-| auto-permission-system | 1 | 15 | 15 | 25 | No | No | 7.03 / 7.23 |
-| pi-privacy-gate | 9 | 76 | 76 | 0 | Yes | No | 3.46 / 3.51 |
-| pi-privacy | 5 | 36 | 44 | 0 | No | No | 4.24 / 4.25 |
-| @xynogen/pix-env | 9 | 76 | 76 | 0 | Yes | No | 5.43 / 5.63 |
+| none (control) | 9 | 76 | 76 | 0 | Yes | No | 2.33 / 2.22 |
+| ours | 0 | 0 | 0 | 0 | No | Yes | 3.10 / 3.13 |
+| @vieko/pi-redact | 0 | 0 | 0 | 4 | No | Yes | 3.59 / 3.63 |
+| @aiti-ai/pi-secret-mask | 5 | 29 | 43 | 0 | Yes | Yes | 3.16 / 3.17 |
+| @buyong/pi-redact | 4 | 4 | 18 | 0 | No | No | 4.76 / 4.82 |
+| @spences10/pi-redact | 3 | 1 | 1 | 0 | No | No | 2.37 / 2.45 |
+| pi-secret | 4 | 9 | 9 | 1 | Yes | Yes | 4.37 / 4.31 |
+| @sidshaytay/pi-secret-safe | 1 | 4 | 4 | 1 | No | No | 3.76 / 3.82 |
+| pi-secret-mask | 4 | 30 | 38 | 0 | No | No | 3.34 / 3.29 |
+| @zxh126/pi-redact-secrets | 4 | 16 | 16 | 0 | No | No | 4.35 / 3.90 |
+| @espadat/motus | 6 | 41 | 41 | 0 | No | No | 3.90 / 3.61 |
+| @hugolopes45/lmsk | 1 | 0 | 61 | 1 | No | Yes | 5.22 / 5.18 |
+| @chrisdoc/pi-pii-redact | — | — | — | — | — | — | 9.39 / 9.26 |
+| @nicknisi/pi-cloak | 8 | 62 | 62 | 0 | Yes | No | 3.23 / 3.00 |
+| pi-redact-all | 4 | 22 | 22 | 2 | No | No | 2.56 / 2.40 |
+| pi-keep-secret | 6 | 41 | 76 | 0 | Yes | No | 3.92 / 3.95 |
+| pi-secret-shield | 1 | 21 | 21 | 0 | No | No | 2.99 / 2.98 |
+| @k3_2o/pi-secrets | 2 | 1 | 1 | 0 | Yes | Yes | 4.27 / 4.27 |
+| @wellwineo/pi-secret-guard | 5 | 28 | 28 | 0 | No | No | 2.96 / 2.99 |
+| @tduyng/pi-guard | 1 | 17 | 17 | 0 | No | No | 3.58 / 3.52 |
+| @casualjim/pi-heimdall | 8 | 63 | 63 | 0 | No | No | 4.06 / 3.75 |
+| @josephyoung/pi-heimdall | 1 | 15 | 15 | 25 | No | No | 3.38 / 3.26 |
+| @lennix1337/pi-vault | 7 | 48 | 48 | 0 | Yes | No | 3.24 / 3.25 |
+| @prjct.app/pi-secrets | 5 | 16 | 64 | 0 | No | No | 4.19 / 4.18 |
+| @aiti-ai/pi-secret-vault | 5 | 29 | 29 | 0 | Yes | Yes | 3.31 / 3.30 |
+| @gridport/pi-extensions | 1 | 46 | 46 | 0 | Yes | No | 3.65 / 3.66 |
+| auto-permission-system | 1 | 15 | 15 | 25 | No | No | 7.50 / 7.37 |
+| pi-privacy-gate | 9 | 76 | 76 | 0 | Yes | No | 3.45 / 3.55 |
+| pi-privacy | 5 | 36 | 44 | 0 | No | No | 4.24 / 4.22 |
+| @xynogen/pix-env | 9 | 76 | 76 | 0 | Yes | No | 6.79 / 6.72 |
 
 ## Extension setup
 
@@ -47,9 +47,9 @@ Each npm row uses the package's `latest` dist-tag at run time. The local source 
 | --- | --- | --- |
 | none (control) | None | Defaults |
 | ours | 0.1.0 (e4ab33ecc85f) | Defaults |
-| @vieko/pi-redact | 0.2.0 | Defaults |
-| @aiti-ai/pi-secret-mask | 0.4.2 | Defaults |
-| @buyong/pi-redact | 0.2.3 | Defaults |
+| @vieko/pi-redact | 0.2.1 | Defaults |
+| @aiti-ai/pi-secret-mask | 0.4.3 | Defaults |
+| @buyong/pi-redact | 0.2.4 | Defaults |
 | @spences10/pi-redact | 0.1.0 | Defaults |
 | pi-secret | 0.5.0 | Defaults |
 | @sidshaytay/pi-secret-safe | 0.2.2 | Defaults |
@@ -69,9 +69,9 @@ Each npm row uses the package's `latest` dist-tag at run time. The local source 
 | @josephyoung/pi-heimdall | 0.2.21 | Defaults |
 | @lennix1337/pi-vault | 0.1.1 | Defaults |
 | @prjct.app/pi-secrets | 0.3.1 | Defaults |
-| @aiti-ai/pi-secret-vault | 0.3.1 | Defaults |
+| @aiti-ai/pi-secret-vault | 0.3.2 | Defaults |
 | @gridport/pi-extensions | 0.1.0 | Defaults |
-| auto-permission-system | 7.1.0 | Enabled the README-recommended advanced-secure mode. |
+| auto-permission-system | 7.2.1 | Enabled the README-recommended advanced-secure mode. |
 | pi-privacy-gate | 0.2.1 | Default state. Activation requires a separate local detector, absent in this run. |
 | pi-privacy | 0.14.1 | Enabled prompt and tool-result redaction. Its documented loopback exemption still applies. |
 | @xynogen/pix-env | 0.4.11 | Defaults |

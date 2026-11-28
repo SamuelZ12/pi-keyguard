@@ -1,6 +1,6 @@
 # Pi extension comparison
 
-From this directory, run the comparison with Python 3.12 or later and `pi`, `node`, and `npm` on your PATH. Use Pi 1.6.0 to match the published run.
+From this directory, run the comparison with Python 3.12 or later and `pi`, `node`, and `npm` on your PATH. Use Pi 1.7.0 to match the published run.
 
 ```sh
 python3 -B run.py --ours ..
