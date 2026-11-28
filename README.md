@@ -82,3 +82,7 @@ It can also mask harmless text. A word that starts with `sk-` and runs 16 or mor
 | no extension | 76 | 76 | 0 | Yes | No |
 
 The neutral cases are 15 key shapes from the gitleaks default rules, sent through five paths plus a Basic auth header. pi-keyguard was changed after its first run of this set: it leaked the Hugging Face, npm and SendGrid tokens (10 of 76) until rules for those shapes were added. The other rows are the packages that leaked the fewest neutral cases; RESULTS.md has all 28.
+
+## Contributing
+
+Issues and pull requests are welcome, especially key formats Keyguard misses and harmless text it masks. See [CONTRIBUTING.md](CONTRIBUTING.md).
