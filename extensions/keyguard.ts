@@ -573,7 +573,9 @@ if (o !== ${JSON.stringify(origin)}) {
 `
       state.pending++
       try {
-        const output = JSON.parse((await runEgo(script, signal)).trim())
+        // Ego 0.6.5 prints notices and a task-space status line around script output; read the receipt line.
+        const receipt = (await runEgo(script, signal)).split('\n').map(l => l.trim()).filter(l => l.startsWith('{')).pop()
+        const output = JSON.parse(receipt ?? '')
         if (output.ok === false && output.reason === 'origin') {
           return result('Private fill failed: the page origin did not match.')
         }

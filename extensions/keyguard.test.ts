@@ -389,6 +389,15 @@ test('private_fill sends the value in its script and withholds images after a fi
   ])
 })
 
+test('private_fill reads its receipt among Ego notices and status lines', async () => {
+  const pi = handlers({
+    privates: new Map([['passport', passport]]),
+    runEgo: async () => '[ego-browser:notice] Ego Lite update is available\n{"ok":true}\n[1 "space" ready: p1 "Page"]\n',
+  })
+  const result = await pi.private_fill.execute('fill', fillArgs)
+  assert.match(result.content[0].text, /^Filled #pp on https:\/\/example.com/)
+})
+
 test('private_fill validates origins and keeps runner diagnostics out of results', async () => {
   const pi = handlers({
     privates: new Map([['passport', passport]]),
