@@ -13,7 +13,12 @@ const PRIVATE_PLACEHOLDER = /\[private:[^\[\]\r\n]+\]/g
 const PRIVATE_NAME = /^[\w./:@-]+$/
 const OP_PATH = /^[^/\[\]\r\n]+\/[^/\[\]\r\n]+\/[^/\[\]\r\n]+$/
 // Up to three separators between characters: spaces, line breaks, dashes, dots, slashes, NBSP, zero-width, &nbsp;.
-const PRIVATE_SEPARATOR = /(?:[\s\-._\/\u00a0\u200b-\u200d\u2060\ufeff]|&nbsp;|&#160;){0,3}/.source
+const PRIVATE_SEPARATOR_CHARACTER = /[\s\-._\/\u00a0\u200b-\u200d\u2060\ufeff]/u
+const PRIVATE_SEPARATOR_UNIT = '(?:' + PRIVATE_SEPARATOR_CHARACTER.source + '|&nbsp;|&#160;)'
+const PRIVATE_SEPARATOR = PRIVATE_SEPARATOR_UNIT + '{0,3}'
+// Any run of separators. V8 unrolls `{0,3}`, so the exact pattern of a 32-character value costs
+// about 20 ms on first use; this one costs 0.2 ms and matches wherever the exact one does.
+const PRIVATE_SEPARATOR_RUN = PRIVATE_SEPARATOR_UNIT + '*'
 const PRIVATE_CALL_BLOCKED = "Private values can't be passed to tools. Use the private_fill tool to type one into a form field."
 const IMAGE_WITHHELD = '[image withheld: a private value was filled in this Pi process]'
 const PRIVATE_STATE = Symbol.for('pi.keyguard.private-state')
@@ -86,7 +91,8 @@ function remember(value, kind, vault) {
   return placeholder
 }
 
-function* privatePatterns(privates) {
+// Yields the pattern of each private value that `text` might hold.
+function* privatePatterns(privates, text) {
   if (!privates?.size) return
   let cache = privatePatternCache.get(privates)
   if (!cache) privatePatternCache.set(privates, cache = new Map())
@@ -94,16 +100,24 @@ function* privatePatterns(privates) {
     let entry = cache.get(name)
     if (entry?.value !== value) {
       const characters = [...value.replace(/[\s.\-]/g, '')]
-      const pattern = characters.map((character) => character.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join(PRIVATE_SEPARATOR)
-      entry = { value, re: characters.length < 6 ? null : new RegExp(pattern, 'giu') }
+      const escaped = (list) => list.map((character) => character.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))
+      // Separator characters in the value are left out: next to a run that also matches them,
+      // a long line of dashes or slashes would backtrack for a long time. A value with `&` could
+      // do the same against a line of entities, so it gets no loose pattern.
+      const solid = characters.filter((character) => !PRIVATE_SEPARATOR_CHARACTER.test(character))
+      entry = characters.length < 6 ? { value, re: null } : {
+        value,
+        re: new RegExp(escaped(characters).join(PRIVATE_SEPARATOR), 'giu'),
+        loose: value.includes('&') ? null : new RegExp(escaped(solid).join(PRIVATE_SEPARATOR_RUN), 'iu'),
+      }
       cache.set(name, entry)
     }
-    if (entry.re) yield [name, entry.re]
+    if (entry.re && (!entry.loose || entry.loose.test(text))) yield [name, entry.re]
   }
 }
 
 function hasPrivateValue(text, privates) {
-  for (const [, re] of privatePatterns(privates)) {
+  for (const [, re] of privatePatterns(privates, text)) {
     re.lastIndex = 0
     if (re.test(text)) return true
   }
@@ -138,7 +152,7 @@ export function maskText(text, vault, privates) {
         matches.push({ start, end, kind, placeholder })
       }
     }
-    for (const [name, re] of privatePatterns(privates)) {
+    for (const [name, re] of privatePatterns(privates, text)) {
       re.lastIndex = 0
       for (const match of text.matchAll(re)) {
         add(match.index, match.index + match[0].length, undefined, '[private:' + name + ']')
