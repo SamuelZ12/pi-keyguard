@@ -385,13 +385,18 @@ const ENV_LINE = /^[ \t]*(?:export[ \t]+)?([A-Za-z_][\w.-]*)[ \t]*=[ \t]*(?:"((?
 const PLAIN_URL = /^[a-z][\w+.-]*:\/\/[^@\s]*$/i
 const PATH_START = /^(?:\/|~\/|\.\/)/
 const looksLikeKey = (value) => /^[A-Za-z0-9+/=]{20,}$/.test(value) && /\d/.test(value) && /[A-Z]/.test(value) && /[a-z]/.test(value)
-const isSecretEntry = (name, value) => /WEBHOOK/i.test(name)
+// `apiKeyHeader` or `API_KEY_HEADER` names the header a key travels in, not the key.
+const isHeaderName = (name, value) => /header(?:[_-]?name)?$/i.test(name) && /^[a-z]+(?:-[a-z]+)*$/i.test(value)
+const isSecretEntry = (name, value) => !isHeaderName(name, value) && (/WEBHOOK/i.test(name)
   ? /^https?:\/\//i.test(value)
-  : (SECRET_NAME.test(name) || ENV_SECRET_NAME.test(name)) && !PLAIN_URL.test(value) && !(PATH_START.test(value) && !looksLikeKey(value))
+  : (SECRET_NAME.test(name) || ENV_SECRET_NAME.test(name)) && !PLAIN_URL.test(value) && !(PATH_START.test(value) && !looksLikeKey(value)))
 
 export function loadKnownValues(vault, agentDir = getAgentDir(), files = projectEnvFiles(process.cwd()), privates, env = {}) {
   const add = (value) => {
     if (typeof value === 'string' && value.length >= 12 && !hasPrivateValue(value, privates)) remember(value, 'known', vault)
+  }
+  const addSecretField = (value, key) => {
+    if (key && SECRET_NAME.test(key) && !isHeaderName(key, value)) add(value)
   }
   // Pi's own environment: `printenv` or `env` would otherwise print these bare.
   for (const [name, value] of Object.entries(env)) {
@@ -402,7 +407,7 @@ export function loadKnownValues(vault, agentDir = getAgentDir(), files = project
       if (!statSync(file).isFile()) continue
       const text = readFileSync(file, 'utf8').replace(/^\uFEFF/, '')
       if (file.endsWith('.json')) {
-        walkStrings(JSON.parse(text), (value, key) => key && SECRET_NAME.test(key) && add(value))
+        walkStrings(JSON.parse(text), addSecretField)
         continue
       }
       for (const [, name, ...quoted] of text.matchAll(ENV_LINE)) {
@@ -416,9 +421,7 @@ export function loadKnownValues(vault, agentDir = getAgentDir(), files = project
   for (const filename of ['auth.json', 'web-search.json', 'models.json']) {
     try {
       const config = JSON.parse(readFileSync(join(agentDir, filename), 'utf8'))
-      walkStrings(config, (value, key) => {
-        if (key && SECRET_NAME.test(key)) add(value)
-      })
+      walkStrings(config, addSecretField)
       // Pi stores credentials under generic field names in typed auth records.
       if (filename === 'auth.json') {
         for (const credential of Object.values(config)) {
