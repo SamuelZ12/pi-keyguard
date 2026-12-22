@@ -286,6 +286,21 @@ test('known config values match exact occurrences and typed auth fields', () => 
   }
 })
 
+test('a config field that names a header leaves that word readable', (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'pi-mask-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const credential = '[secret:keyed:cbb39bf5]'
+  writeFileSync(join(dir, 'web-search.json'), JSON.stringify({
+    apiKeyHeader: 'Authorization', tokenHeader: 'X-Goog-Api-Key', secretHeader: credential, apiKey: 'plainlettersonly',
+  }))
+  const vault = new Map()
+  loadKnownValues(vault, dir, [], undefined, { API_KEY_HEADER: 'Proxy-Authorization' })
+  const text = 'credentials (Authorization, X-Goog-Api-Key, Proxy-Authorization, cookies) are redacted'
+  assert.equal(maskText(text, vault), text)
+  assert.ok(!maskText(credential, vault).includes(credential))
+  assert.ok(!maskText('plainlettersonly', vault).includes('plainlettersonly'))
+})
+
 test('unexpected errors withhold both text and structured data', () => {
   const brokenVault = new Map()
   brokenVault[Symbol.iterator] = () => { throw new Error('forced failure') }
