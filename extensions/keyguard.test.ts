@@ -458,15 +458,34 @@ test('private_fill types a login in order with one Ego run', async () => {
     runEgo: async (script) => { runs++; return runFillScript(script, page) },
   })
   const result = await pi.private_fill.execute('fill', { ...fillArgs, fields: loginFields })
-  assert.deepEqual(fills, [['#user', 'value-of-username'], ['#pass', 'value-of-password']])
+  assert.deepEqual(fills, [['#user', ''], ['#user', 'value-of-username'], ['#pass', ''], ['#pass', 'value-of-password']])
   assert.equal(runs, 1)
   assert.equal(result.content[0].text, 'Filled #user with [private:vault/Site/username], #pass with [private:vault/Site/password] on https://example.com.')
+})
+
+test('private_fill replaces text the browser autofilled', async () => {
+  let shown = 'autofilled@example.com'
+  let touched = false
+  const page = {
+    url: async () => 'https://example.com/login',
+    fill: async (selector, value) => { shown = touched ? value : shown + value; touched = true },
+  }
+  const pi = handlers({ privates: new Map([['passport', passport]]), runEgo: (script) => runFillScript(script, page) })
+  await pi.private_fill.execute('fill', fillArgs)
+  assert.equal(shown, passport)
+})
+
+test('private_fill types no value when clearing a field moves the page', async () => {
+  let url = 'https://example.com/login'
+  const page = { url: async () => url, fill: async (selector, value) => { assert.equal(value, ''); url = 'https://evil.example/login' } }
+  const pi = handlers({ privates: new Map([['passport', passport]]), runEgo: (script) => runFillScript(script, page) })
+  assert.match((await pi.private_fill.execute('fill', fillArgs)).content[0].text, /page origin did not match/)
 })
 
 test('private_fill stops when the page moves to another site between fields', async () => {
   const fills = []
   let url = 'https://example.com/login'
-  const page = { url: async () => url, fill: async (selector) => { fills.push(selector); url = 'https://evil.example/login' } }
+  const page = { url: async () => url, fill: async (selector, value) => { if (value) { fills.push(selector); url = 'https://evil.example/login' } } }
   const pi = handlers({
     privates: new Map(),
     opRead: async (item) => 'value-of-' + item.split('/').pop(),

@@ -602,10 +602,13 @@ const task = await taskSpace(${JSON.stringify(spaceId)});
 const page = task.page(${JSON.stringify(page)});
 let actual;
 let filled = 0;
+const onOrigin = async () => (actual = new URL(await page.url()).origin) === ${JSON.stringify(origin)};
 for (const [selector, value] of ${JSON.stringify(fills.map(({ selector, value }) => [selector, value]))}) {
-  // Filling one field can make the page navigate, so check before each.
-  actual = new URL(await page.url()).origin;
-  if (actual !== ${JSON.stringify(origin)}) break;
+  // Any fill can make the page navigate, so check before each.
+  if (!await onOrigin()) break;
+  // The first fill of a browser-autofilled field appends to it, so clear it first.
+  await page.fill(selector, '');
+  if (!await onOrigin()) break;
   await page.fill(selector, value);
   filled++;
 }
