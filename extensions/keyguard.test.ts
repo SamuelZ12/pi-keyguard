@@ -315,7 +315,8 @@ function sessionFiles(t) {
 
 const passport = 'AB123456'
 const privatePassport = '[private:passport]'
-const fillArgs = { item: privatePassport, space: 'test space', selector: '#pp', origin: 'https://example.com' }
+const image = { type: 'image', mimeType: 'image/png', data: 'fake' }
+const fillArgs = { fields: [{ item: privatePassport, selector: '#pp' }], space: 'test space', origin: 'https://example.com' }
 
 test('private values mask formatted identifiers and take precedence over restorable secrets', () => {
   const privates = new Map([['passport', passport], ['short', 'A-1234'], ['visa', 'V+Z1234']])
@@ -368,12 +369,11 @@ test('session start loads private values and masks outgoing payloads', () => {
 })
 
 test('private_fill sends the value in its script and withholds images after a fill', async () => {
-  const image = { type: 'image', mimeType: 'image/png', data: 'fake' }
   const pi = handlers({
     privates: new Map([['passport', passport]]),
     runEgo: async (script) => {
       assert.ok(script.includes('task.page("p1")'))
-      assert.ok(script.includes('page.fill("#pp", "' + passport + '")'))
+      assert.ok(script.includes(JSON.stringify(['#pp', passport])))
       assert.deepEqual(pi.tool_result({ content: [image] }).content[0], {
         type: 'text', text: '[image withheld: a private value was filled in this Pi process]',
       })
@@ -382,7 +382,7 @@ test('private_fill sends the value in its script and withholds images after a fi
   })
   assert.equal(pi.tool_result({ content: [image] }).content[0], image)
   const result = await pi.private_fill.execute('fill', fillArgs)
-  assert.deepEqual(result, { content: [{ type: 'text', text: 'Filled #pp on https://example.com with ' + privatePassport + '.' }] })
+  assert.deepEqual(result, { content: [{ type: 'text', text: 'Filled #pp with ' + privatePassport + ' on https://example.com.' }] })
   assert.deepEqual(pi.tool_result({ content: [image, { type: 'text', text: passport }] }).content, [
     { type: 'text', text: '[image withheld: a private value was filled in this Pi process]' },
     { type: 'text', text: privatePassport },
@@ -395,7 +395,7 @@ test('private_fill reads its receipt among Ego notices and status lines', async 
     runEgo: async () => '[ego-browser:notice] Ego Lite update is available\n{"ok":true}\n[1 "space" ready: p1 "Page"]\n',
   })
   const result = await pi.private_fill.execute('fill', fillArgs)
-  assert.match(result.content[0].text, /^Filled #pp on https:\/\/example.com/)
+  assert.match(result.content[0].text, /^Filled #pp with /)
 })
 
 test('private_fill validates origins and keeps runner diagnostics out of results', async () => {
@@ -413,7 +413,7 @@ test('private_fill validates origins and keeps runner diagnostics out of results
   const mismatch = await pi.private_fill.execute('fill', fillArgs)
   assert.match(mismatch.content[0].text, /page origin did not match/)
   assert.ok(!JSON.stringify(mismatch).includes(passport))
-  const failed = await pi.private_fill.execute('fill', { ...fillArgs, item: 'passport', origin: 'http://localhost:8000' })
+  const failed = await pi.private_fill.execute('fill', { ...fillArgs, fields: [{ item: 'passport', selector: '#pp' }], origin: 'http://localhost:8000' })
   assert.match(failed.content[0].text, /^Private fill failed: Ego Browser/)
   assert.ok(!JSON.stringify(failed).includes(passport))
   assert.ok(failed.content[0].text.endsWith(privatePassport))
@@ -436,7 +436,84 @@ test('private_fill reports why Ego failed', async () => {
     runEgo: async () => { throw Object.assign(new Error('Command failed'), { stderr: 'EGO_SELECTOR_AMBIGUOUS: #pp matched 2 elements' }) },
   })
   const result = await pi.private_fill.execute('fill', fillArgs)
-  assert.match(result.content[0].text, /did not confirm the field was filled\. EGO_SELECTOR_AMBIGUOUS: #pp matched 2 elements$/)
+  assert.match(result.content[0].text, /did not confirm the fields were filled\. EGO_SELECTOR_AMBIGUOUS: #pp matched 2 elements$/)
+})
+
+async function runFillScript(script, page) {
+  const lines = []
+  const AsyncFunction = (async () => {}).constructor
+  await new AsyncFunction('taskSpace', 'console', script)(async () => ({ page: () => page }), { log: (line) => lines.push(line) })
+  return lines.join('\n')
+}
+
+const loginFields = [{ item: 'op://vault/Site/username', selector: '#user' }, { item: 'op://vault/Site/password', selector: '#pass' }]
+
+test('private_fill types a login in order with one Ego run', async () => {
+  const fills = []
+  let runs = 0
+  const page = { url: async () => 'https://example.com/login', fill: async (selector, value) => { fills.push([selector, value]) } }
+  const pi = handlers({
+    privates: new Map(),
+    opRead: async (item) => 'value-of-' + item.split('/').pop(),
+    runEgo: async (script) => { runs++; return runFillScript(script, page) },
+  })
+  const result = await pi.private_fill.execute('fill', { ...fillArgs, fields: loginFields })
+  assert.deepEqual(fills, [['#user', 'value-of-username'], ['#pass', 'value-of-password']])
+  assert.equal(runs, 1)
+  assert.equal(result.content[0].text, 'Filled #user with [private:vault/Site/username], #pass with [private:vault/Site/password] on https://example.com.')
+})
+
+test('private_fill stops when the page moves to another site between fields', async () => {
+  const fills = []
+  let url = 'https://example.com/login'
+  const page = { url: async () => url, fill: async (selector) => { fills.push(selector); url = 'https://evil.example/login' } }
+  const pi = handlers({
+    privates: new Map(),
+    opRead: async (item) => 'value-of-' + item.split('/').pop(),
+    runEgo: (script) => runFillScript(script, page),
+  })
+  const result = await pi.private_fill.execute('fill', { ...fillArgs, fields: loginFields })
+  assert.deepEqual(fills, ['#user'])
+  assert.match(result.content[0].text, /page origin did not match/)
+  assert.notEqual(pi.tool_result({ content: [image] }).content[0], image)
+})
+
+test('private_fill keeps images when the page was on another site from the start', async () => {
+  const page = { url: async () => 'https://evil.example/login', fill: async () => assert.fail('nothing may be typed') }
+  const pi = handlers({ privates: new Map([['passport', passport]]), runEgo: (script) => runFillScript(script, page) })
+  const result = await pi.private_fill.execute('fill', fillArgs)
+  assert.match(result.content[0].text, /page origin did not match/)
+  assert.equal(pi.tool_result({ content: [image] }).content[0], image)
+})
+
+test('private_fill reads nothing when any reference is malformed', async () => {
+  const pi = handlers({ privates: new Map(), opRead: async () => assert.fail('must not read') })
+  const fields = [loginFields[0], { item: 'op://vault/password', selector: '#pass' }]
+  const result = await pi.private_fill.execute('fill', { ...fillArgs, fields })
+  assert.equal(result.content[0].text, 'Private fill failed: invalid 1Password reference for #pass.')
+})
+
+test('private_fill hides a password that starts with the username', async () => {
+  const pi = handlers({
+    privates: new Map(),
+    opRead: async (item) => item.endsWith('username') ? 'alex99' : 'alex99!xyz123',
+    runEgo: async () => { throw new Error('typed alex99!xyz123') },
+  })
+  const result = await pi.private_fill.execute('fill', { ...fillArgs, fields: loginFields })
+  assert.doesNotMatch(result.content[0].text, /xyz123|alex99/)
+})
+
+test('private_fill types nothing when one of the values cannot be read', async () => {
+  const pi = handlers({
+    privates: new Map(),
+    opRead: async (item) => {
+      if (item.endsWith('password')) throw new Error('locked')
+      return 'someone@example.com'
+    },
+    runEgo: async () => assert.fail('Ego must not run'),
+  })
+  const result = await pi.private_fill.execute('fill', { ...fillArgs, fields: loginFields })
+  assert.equal(result.content[0].text, 'Private fill failed: could not read the value for #pass from 1Password.')
 })
 
 test('private_fill remembers a value read from 1Password without keeping it restorable', async () => {
@@ -458,12 +535,12 @@ test('private_fill remembers a value read from 1Password without keeping it rest
   assert.match(oldSecret, /^\[secret:aws:/)
   const oldEncoded = pi.tool_result({ content: [{ type: 'text', text: Buffer.from('u:AKIA' + value).toString('base64') }] }).content[0].text
   assert.match(oldEncoded, /\[secret:known:/)
-  const result = await pi.private_fill.execute('fill', { ...fillArgs, item: ref })
+  const result = await pi.private_fill.execute('fill', { ...fillArgs, fields: [{ item: ref, selector: '#pp' }] })
   assert.ok(result.content[0].text.includes(placeholder))
   assert.ok(!JSON.stringify(result).includes(value))
   assert.equal(pi.tool_call({ toolName: 'bash', input: { command: oldSecret } }).block, true)
   assert.equal(pi.tool_call({ toolName: 'bash', input: { command: oldEncoded } }).block, true)
-  assert.deepEqual(await pi.private_fill.execute('fill', { ...fillArgs, item: placeholder }), result)
+  assert.deepEqual(await pi.private_fill.execute('fill', { ...fillArgs, fields: [{ item: placeholder, selector: '#pp' }] }), result)
   const masked = pi.tool_result({
     content: [{ type: 'text', text: '1234 5678 9012 3456' }],
     details: { echoed: value },
