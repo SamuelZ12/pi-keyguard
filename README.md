@@ -28,7 +28,7 @@ MCP tools, delegated agents, and web tools receive the placeholder. Bash keeps i
 
 In Pi's agent directory, create `private-values.json` as a JSON object whose keys are names and whose values are strings. For example, `{"passport":"AB123456"}` masks that value as `[private:passport]`.
 
-Use `private_fill` with the name or placeholder, an Ego TaskSpace, a field selector, and the expected page origin. The tool requires the `ego-browser` command and works only with [Ego Browser](https://lite.ego.app/). It fills the field without returning the value to the model. Values shorter than 6 characters are not masked.
+Use `private_fill` with an Ego TaskSpace, the expected page origin, and a list of fields, each a name or placeholder and a selector. One call can fill a whole login; if a value can't be read, nothing is typed. The tool requires the `ego-browser` command and works only with [Ego Browser](https://lite.ego.app/). It fills the fields without returning the values to the model. Values shorter than 6 characters are not masked.
 
 After a fill, a screenshot could show the value. Keyguard therefore replaces every image a tool returns with a notice until you restart Pi.
 

@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Breaking: `private_fill` takes `fields`, a list of `{item, selector}`, so one call fills a whole login. It reads every value before typing any.
 - Start about 0.2 s faster with a dozen private values: each value's pattern now compiles only when the text might hold it.
 
 ## [0.1.0]

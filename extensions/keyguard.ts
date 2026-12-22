@@ -529,61 +529,87 @@ export default (pi, { privates: seed, home, runEgo = runEgoScript, opRead = read
   pi.registerTool({
     name: 'private_fill',
     label: 'Fill private value',
-    description: "Ego Browser only. Use this for passport, ID, account and card numbers. Never type them with bash or ego-browser scripts. Don't read field values back.",
+    description: "Ego Browser only. Use this for passport, ID, account and card numbers, and for logins. Put all fields visible on the page in one call. Never type them with bash or ego-browser scripts. Don't read field values back.",
     parameters: {
       type: 'object',
       properties: {
-        item: { type: 'string', description: 'Private name, [private:name], or op://<vault>/<item>/<field> reference' },
+        fields: {
+          type: 'array',
+          minItems: 1,
+          description: 'Fields to fill, in order',
+          items: {
+            type: 'object',
+            properties: {
+              item: { type: 'string', description: 'Private name, [private:name], or op://<vault>/<item>/<field> reference' },
+              selector: { type: 'string', description: 'Ego selector for one input' },
+            },
+            required: ['item', 'selector'],
+          },
+        },
         space: { type: 'string', description: 'Ego TaskSpace ID or name' },
         page: { type: 'string', description: 'Ego page label (defaults to p1)' },
-        selector: { type: 'string', description: 'Ego selector for one input' },
         origin: { type: 'string', description: 'Expected origin of the page, e.g. https://example.com' },
       },
-      required: ['item', 'space', 'selector', 'origin'],
+      required: ['fields', 'space', 'origin'],
     },
-    async execute(_id, { item, space, page = 'p1', selector, origin }, signal) {
-      let name = item
-      let value
-      const result = (text) => ({
-        content: [{ type: 'text', text: mask(value ? text.replaceAll(value, () => '[private:' + name + ']') : text) }],
-      })
+    async execute(_id, { fields, space, page = 'p1', origin }, signal) {
+      const fills = []
+      // Ego can echo the script, where JSON escapes the value. mask() handles overlaps and formatting;
+      // the last pass catches values too short for it, longest first.
+      const hide = (text) => {
+        const known = fills.toSorted((a, b) => b.value.length - a.value.length)
+        const swap = (input, spell) => known.reduce((hidden, { name, value }) => hidden.replaceAll(spell(value), () => '[private:' + name + ']'), input)
+        return swap(mask(swap(text, (value) => {
+          const escaped = JSON.stringify(value).slice(1, -1)
+          return escaped === value ? JSON.stringify(value) : escaped
+        })), (value) => value)
+      }
+      const result = (text) => ({ content: [{ type: 'text', text: hide(text) }] })
       const url = URL.canParse(origin) ? new URL(origin) : undefined
       if (!url || url.origin !== origin || (url.protocol !== 'https:' &&
           !(url.protocol === 'http:' && ['localhost', '127.0.0.1'].includes(url.hostname)))) {
         return result('Private fill failed: an HTTPS origin or loopback HTTP origin is required.')
       }
-      if (item.startsWith('op://')) {
-        name = item.slice('op://'.length)
-        if (!OP_PATH.test(name)) {
-          return result('Private fill failed: invalid 1Password reference.')
+      const invalid = fields.find(({ item }) => item.startsWith('op://') && !OP_PATH.test(item.slice('op://'.length)))
+      if (invalid) return result('Private fill failed: invalid 1Password reference for ' + invalid.selector + '.')
+      // Read every value before typing any, so a failed read leaves the form untouched.
+      for (const { item, selector } of fields) {
+        let name = item
+        let value
+        if (item.startsWith('op://')) {
+          name = item.slice('op://'.length)
+          try {
+            value = await opRead(item, signal)
+          } catch {
+            return result('Private fill failed: could not read the value for ' + selector + ' from 1Password.')
+          }
+          if (value) {
+            state.values.set(name, value)
+            privates.set(name, value)
+            forgetPrivateSecrets()
+          }
+        } else {
+          if (item.startsWith('[private:') && item.endsWith(']')) name = item.slice(9, -1)
+          value = privates.get(name)
         }
-        try {
-          value = await opRead(item, signal)
-        } catch {
-          return result('Private fill failed: could not read from 1Password.')
-        }
-        if (value) {
-          state.values.set(name, value)
-          privates.set(name, value)
-          forgetPrivateSecrets()
-        }
-      } else {
-        if (item.startsWith('[private:') && item.endsWith(']')) name = item.slice(9, -1)
-        value = privates.get(name)
+        if (!value) return result('Private fill failed: item unavailable for ' + selector + '.')
+        fills.push({ name, value, selector })
       }
-      if (!value) return result('Private fill failed: item unavailable.')
 
       const spaceId = /^[1-9]\d*$/.test(space) && Number.isSafeInteger(Number(space)) ? Number(space) : space
       const script = `
 const task = await taskSpace(${JSON.stringify(spaceId)});
 const page = task.page(${JSON.stringify(page)});
-const o = new URL(await page.url()).origin;
-if (o !== ${JSON.stringify(origin)}) {
-  console.log(JSON.stringify({ ok: false, reason: "origin", actual: o }));
-} else {
-  await page.fill(${JSON.stringify(selector)}, ${JSON.stringify(value)});
-  console.log(JSON.stringify({ ok: true }));
+let actual;
+let filled = 0;
+for (const [selector, value] of ${JSON.stringify(fills.map(({ selector, value }) => [selector, value]))}) {
+  // Filling one field can make the page navigate, so check before each.
+  actual = new URL(await page.url()).origin;
+  if (actual !== ${JSON.stringify(origin)}) break;
+  await page.fill(selector, value);
+  filled++;
 }
+console.log(JSON.stringify(actual === ${JSON.stringify(origin)} ? { ok: true } : { ok: false, reason: "origin", actual, filled }));
 `
       state.pending++
       try {
@@ -591,18 +617,19 @@ if (o !== ${JSON.stringify(origin)}) {
         const receipt = (await runEgo(script, signal)).split('\n').map(l => l.trim()).filter(l => l.startsWith('{')).pop()
         const output = JSON.parse(receipt ?? '')
         if (output.ok === false && output.reason === 'origin') {
+          if (output.filled !== 0) state.withholdImages = true
           return result('Private fill failed: the page origin did not match.')
         }
         if (output.ok !== true) throw new Error('Missing fill receipt')
         state.withholdImages = true
-        return result('Filled ' + selector + ' on ' + origin + ' with [private:' + name + '].')
+        return result('Filled ' + fills.map(({ name, selector }) => selector + ' with [private:' + name + ']').join(', ') + ' on ' + origin + '.')
       } catch (error) {
         if (error?.code === 'ENOENT') return result('Private fill failed: Ego Browser is required (ego-browser was not found).')
         // An interrupted fill may have changed the field before the runner failed.
         state.withholdImages = true
         // Mask before cutting, so a cut can't leave part of a value unmasked.
-        const detail = mask(String(error?.stderr || error?.message || '').replaceAll(value, () => '[private:' + name + ']')).trim().slice(-400)
-        return result('Private fill failed: Ego Browser did not confirm the field was filled.' + (detail ? ' ' + detail : ''))
+        const detail = hide(String(error?.stderr || error?.message || '')).trim().slice(-400)
+        return result('Private fill failed: Ego Browser did not confirm the fields were filled.' + (detail ? ' ' + detail : ''))
       } finally {
         state.pending--
       }
