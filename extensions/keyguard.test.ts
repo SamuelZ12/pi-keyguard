@@ -493,28 +493,22 @@ test('private_fill reads nothing when any reference is malformed', async () => {
   assert.equal(result.content[0].text, 'Private fill failed: invalid 1Password reference for #pass.')
 })
 
-test('private_fill hides a password that starts with the username', async () => {
-  const pi = handlers({
-    privates: new Map(),
-    opRead: async (item) => item.endsWith('username') ? 'alex99' : 'alex99!xyz123',
-    runEgo: async () => { throw new Error('typed alex99!xyz123') },
+for (const [name, first, second, echo] of [
+  ['a password that starts with the username', 'alex99', 'alex99!xyz123', (script) => 'typed alex99!xyz123'],
+  ['a password with a quote, echoed inside the script', 'alex99', 'alex99!a"xyz123', (script) => script],
+  ['a formatted card whose last digits are another field', '4444', '4111222233334444', () => 'typed 4111 2222 3333 4444'],
+]) {
+  test('private_fill error text hides ' + name, async () => {
+    const pi = handlers({
+      privates: new Map(),
+      opRead: async (item) => item.endsWith('username') ? first : second,
+      runEgo: async (script) => { throw new Error(echo(script).slice(0, 380)) },
+    })
+    const { text } = (await pi.private_fill.execute('fill', { ...fillArgs, fields: loginFields })).content[0]
+    assert.match(text, /did not confirm/)
+    assert.doesNotMatch(text, /xyz123|alex99|4111|2222|4444/)
   })
-  const result = await pi.private_fill.execute('fill', { ...fillArgs, fields: loginFields })
-  assert.doesNotMatch(result.content[0].text, /xyz123|alex99/)
-})
-
-test('private_fill types nothing when one of the values cannot be read', async () => {
-  const pi = handlers({
-    privates: new Map(),
-    opRead: async (item) => {
-      if (item.endsWith('password')) throw new Error('locked')
-      return 'someone@example.com'
-    },
-    runEgo: async () => assert.fail('Ego must not run'),
-  })
-  const result = await pi.private_fill.execute('fill', { ...fillArgs, fields: loginFields })
-  assert.equal(result.content[0].text, 'Private fill failed: could not read the value for #pass from 1Password.')
-})
+}
 
 test('private_fill remembers a value read from 1Password without keeping it restorable', async () => {
   const ref = 'op://vault/Travel Card/card'

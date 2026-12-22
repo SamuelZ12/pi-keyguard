@@ -554,8 +554,16 @@ export default (pi, { privates: seed, home, runEgo = runEgoScript, opRead = read
     },
     async execute(_id, { fields, space, page = 'p1', origin }, signal) {
       const fills = []
-      // Longest first: a password can start with the username.
-      const hide = (text) => mask(fills.toSorted((a, b) => b.value.length - a.value.length).reduce((hidden, { name, value }) => hidden.replaceAll(value, () => '[private:' + name + ']'), text))
+      // Ego can echo the script, where JSON escapes the value. mask() handles overlaps and formatting;
+      // the last pass catches values too short for it, longest first.
+      const hide = (text) => {
+        const known = fills.toSorted((a, b) => b.value.length - a.value.length)
+        const swap = (input, spell) => known.reduce((hidden, { name, value }) => hidden.replaceAll(spell(value), () => '[private:' + name + ']'), input)
+        return swap(mask(swap(text, (value) => {
+          const escaped = JSON.stringify(value).slice(1, -1)
+          return escaped === value ? JSON.stringify(value) : escaped
+        })), (value) => value)
+      }
       const result = (text) => ({ content: [{ type: 'text', text: hide(text) }] })
       const url = URL.canParse(origin) ? new URL(origin) : undefined
       if (!url || url.origin !== origin || (url.protocol !== 'https:' &&
