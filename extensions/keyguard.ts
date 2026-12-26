@@ -532,6 +532,8 @@ export default (pi, { privates: seed, home, runEgo = runEgoScript, opRead = read
   pi.registerTool({
     name: 'private_fill',
     label: 'Fill private value',
+    // Loaded through tool_search: rarely used, and the [private:name] prompt line names it.
+    exposure: 'deferred',
     description: "Ego Browser only. Use this for passport, ID, account and card numbers, and for logins. Put all fields visible on the page in one call. Never type them with bash or ego-browser scripts. Don't read field values back.",
     parameters: {
       type: 'object',
